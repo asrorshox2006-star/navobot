@@ -146,6 +146,7 @@ def ytdl(target: str, folder: str, audio: bool) -> Path:
         "quiet": True,
         "max_filesize": MAX_SEND,
         "cookiefile": COOKIES,
+        "proxy": os.getenv("PROXY") or None,
     }
     if audio:
         opts["format"] = "bestaudio/best"
@@ -209,15 +210,26 @@ async def send_audio(message: Message, path: Path, title: str = ""):
         caption=T(message.chat.id, "caption").format(bot=me.username))
 
 
+def clean_title(title: str) -> str:
+    title = re.split(r"[|(\[]", title)[0]          # qo'shimcha yozuvlarni kesamiz
+    title = re.sub(r"[#@]\S+", " ", title)           # heshteg va havolalar
+    title = re.sub(r"[^\w\s'ʻʼ‘’-]", " ", title)     # emoji va belgilar
+    return " ".join(title.replace(" - ", " ").split()[:6])
+
+
 async def fetch(target: str, folder: str, audio: bool, title: str) -> Path:
     try:
         return await asyncio.to_thread(ytdl, target, folder, audio)
-    except Exception:
-        if not (audio and title):
+    except Exception as first:
+        query = clean_title(title)
+        if not (audio and query):
             raise
-        # YouTube bloklasa, shu qo'shiqni SoundCloud'dan qidiramiz
         logging.exception("YouTube ishlamadi, SoundCloud sinab ko'riladi")
-        return await asyncio.to_thread(ytdl, f"scsearch1:{title}", folder, True)
+        try:
+            return await asyncio.to_thread(ytdl, f"scsearch1:{query}", folder, True)
+        except Exception as second:
+            raise RuntimeError(
+                f"YouTube: {str(first)[:450]}\nSoundCloud ({query}): {str(second)[:150]}")
 
 
 async def send_media(message: Message, target: str, audio: bool, title: str = ""):
@@ -246,7 +258,7 @@ async def send_media(message: Message, target: str, audio: bool, title: str = ""
         login = any(w in reason for w in ("login", "log in", "sign in", "cookies"))
         await message.answer(T(message.chat.id, "login" if login else "fail"))
         if message.chat.id == ADMIN_ID:
-            await message.answer(f"🛠 Xato: {str(e)[:700]}")
+            await message.answer(f"🛠 Xato: {str(e)[:900]}")
     finally:
         await wait.delete()
 
