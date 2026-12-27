@@ -18,7 +18,7 @@ from aiogram.types import (CallbackQuery, FSInputFile, InlineKeyboardButton,
                            InlineKeyboardMarkup, Message)
 from shazamio import Shazam
 
-TOKEN = os.getenv("BOT_TOKEN", "").strip()
+TOKEN = os.getenv("BOT_TOKEN", "8478128695:AAFClHzgRk3krX6rxI2pgxziiylmsRGXAE8")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "7936267470"))
 MAX_SEND = 49 * 1024 * 1024      # Bot API yuborish limiti
 MAX_GET = 20 * 1024 * 1024       # Bot API qabul qilish limiti
@@ -129,8 +129,6 @@ async def subscribed(bot: Bot, uid: int, answer_to: Message) -> bool:
                 missing.append(ch)
         except Exception:
             logging.exception("Kanalni tekshirib bo'lmadi: %s", ch)
-            # Tekshirish imkoni bo'lmasa, majburiy obunani chetlab o'tmaslik uchun bloklaymiz.
-            missing.append(ch)
     if missing:
         rows = [[InlineKeyboardButton(text=c, url=f"https://t.me/{c[1:]}")]
                 for c in missing]
@@ -350,8 +348,6 @@ async def close_results(call: CallbackQuery):
 async def start(message: Message, bot: Bot, state: FSMContext):
     await state.clear()
     add_user(message.from_user.id)
-    if not await subscribed(bot, message.from_user.id, message):
-        return
     row = db.execute("SELECT value FROM settings WHERE key='start'").fetchone()
     if row:
         chat_id, msg_id = map(int, row[0].split(":"))
@@ -382,8 +378,7 @@ def keyboard(*rows):
 MENU = keyboard(("📊 Statistika", "a:stats"),
                 ("🔒 Majburiy obuna", "a:subs"),
                 ("✏️ Start xabari", "a:start"),
-                ("📢 Obunachilarga xabar", "a:send"),
-                ("👑 Egalikni topshirish", "a:transfer"))
+                ("📢 Obunachilarga xabar", "a:send"))
 CANCEL = keyboard(("❌ Bekor qilish", "a:cancel"))
 
 
@@ -434,14 +429,6 @@ async def admin_buttons(call: CallbackQuery, state: FSMContext):
     elif action == "send":
         await state.set_state(Admin.broadcast)
         await msg.answer("Hammaga yuboriladigan xabarni yuboring.", reply_markup=CANCEL)
-    elif action == "transfer":
-        await msg.answer(
-            "👑 Bot egaligini topshirish uchun @BotFather orqali bajaring:\\n"
-            "1. /mybots yuboring.\\n"
-            "2. Botni tanlang → Bot Settings → Transfer Ownership.\\n"
-            "3. Yangi egani tanlab, tasdiqlash bosqichlarini bajaring.\\n\\n"
-            "Xavfsizlik uchun yangi egaga faqat ishonchli tarzda topshiring."
-        )
     elif action == "go" and await state.get_state() == Admin.confirm.state:
         data = await state.get_data()
         await state.clear()
@@ -494,7 +481,7 @@ async def add_channel(message: Message, bot: Bot, state: FSMContext):
         if not re.fullmatch(r"@\w{4,32}", name):
             raise ValueError
         me = await bot.get_chat_member(name, bot.id)
-        if me.status not in ("administrator", "creator"):
+        if me.status != "administrator":
             raise ValueError
     except Exception:
         await message.answer("❌ Nomni tekshiring va botni kanalga admin qiling.",
@@ -507,17 +494,15 @@ async def add_channel(message: Message, bot: Bot, state: FSMContext):
 
 
 # ---------- Qo'shiqni tanish ----------
-@dp.message(F.document & F.document.file_name.endswith("cookies.txt"), is_admin)
+@dp.message(F.document.file_name.endswith("cookies.txt"), is_admin)
 async def save_cookies(message: Message, bot: Bot):
     await bot.download(message.document, destination=COOKIES)
     await message.delete()
     await message.answer("✅ Cookies saqlandi.")
 
 
-@dp.message(
-    F.voice | F.audio | F.video | F.video_note
-    | (F.document & F.document.mime_type.regexp(r"^(audio|video)/"))
-)
+@dp.message(F.voice | F.audio | F.video | F.video_note
+            | F.document.mime_type.regexp(r"^(audio|video)/"))
 async def recognize(message: Message, bot: Bot):
     if not await subscribed(bot, message.from_user.id, message):
         return
@@ -576,13 +561,7 @@ async def pick(call: CallbackQuery, bot: Bot):
 
 async def main():
     logging.basicConfig(level=logging.INFO)
-    if not TOKEN:
-        raise RuntimeError(
-            "BOT_TOKEN topilmadi. Hosting Secrets/Environment Variables bo'limiga yangi BOT_TOKEN kiriting."
-        )
-    bot = Bot(TOKEN)
-    logging.info("KuyNavo bot ishga tushmoqda. Admin ID: %s", ADMIN_ID)
-    await dp.start_polling(bot)
+    await dp.start_polling(Bot(TOKEN))
 
 
 if __name__ == "__main__":
